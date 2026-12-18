@@ -1,0 +1,42 @@
+name: release
+
+# Versão nova no Cargo.toml: cria a release e chama o build.
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+
+permissions:
+  contents: read
+
+jobs:
+  criar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.versao.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if gh release view "$V" >/dev/null 2>&1; then
+            echo "$V já existe."
+          else
+            gh release create "$V" --target "$GITHUB_SHA" --title "BOLADA $V" --generate-notes
+            echo "tag=$V" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: criar
+    if: needs.criar.outputs.tag != ''
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.criar.outputs.tag }}

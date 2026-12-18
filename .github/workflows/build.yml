@@ -1,16 +1,22 @@
-name: CI, release e Pages
+name: build
+
+# Roda somente quando uma release é publicada e anexa os pacotes a ela.
+# O release.yml chama este arquivo; releases criadas à mão também o disparam.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag: { required: true, type: string }
   workflow_dispatch:
+    inputs:
+      tag: { description: "Release a reconstruir (ex.: v1.0.0)", required: true, type: string }
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 jobs:
   native:
@@ -25,6 +31,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with: { ref: "${{ env.TAG }}" }
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri
       - run: rustup target add ${{ matrix.target }}
@@ -62,6 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with: { ref: "${{ env.TAG }}" }
       - run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Instalar wasm-bindgen na mesma versão do Cargo.lock
@@ -69,16 +77,28 @@ jobs:
           V=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
           cargo install wasm-bindgen-cli --version "$V" --locked
       - run: ./scripts/web.sh
-      - run: mkdir saida && (cd dist && zip -r ../saida/bolada-web.zip .)
       - uses: actions/upload-artifact@v7
-        with: { name: pacote-web, path: saida }
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
-        with: { path: dist }
+        with: { name: web, path: dist }
+
+  publish:
+    needs: [native, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # só este job pode anexar arquivos à release
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: "pacote-*", path: saida, merge-multiple: true }
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: site }
+      - name: Empacotar a versão web
+        run: (cd site && zip -r ../saida/bolada-web.zip .)
+      - name: Anexar à release
+        run: gh release upload "$TAG" saida/* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   pages:
-    if: github.ref == 'refs/heads/main'
-    needs: [native, web]
+    needs: web
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -86,29 +106,13 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     steps:
-      - uses: actions/configure-pages@v6
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: site }
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
       - id: deploy
         uses: actions/deploy-pages@v5
-
-  release:
-    if: github.ref == 'refs/heads/main'
-    needs: [native, web]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { pattern: "pacote-*", path: saida, merge-multiple: true }
-      - name: Criar a release se a versão for nova
-        run: |
-          V=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if gh release view "$V" >/dev/null 2>&1; then
-            echo "$V já existe; aumente a versão no Cargo.toml para lançar outra."
-          else
-            gh release create "$V" saida/* --target "$GITHUB_SHA" --title "BOLADA $V" --generate-notes
-          fi

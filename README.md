@@ -38,5 +38,6 @@ Os binários de macOS não são assinados: rode `xattr -d com.apple.quarantine b
 
 ## Publicação
 
-Todo push na `main` testa o jogo e publica o site. Para lançar uma versão,
-aumente `version` no `Cargo.toml`: a release `vX.Y.Z` é criada automaticamente.
+Para lançar uma versão,
+aumente `version` no `Cargo.toml` e envie para a `main`: a release `vX.Y.Z` é criada, e o
+workflow `build` testa, anexa os pacotes e publica o site. Publicar uma release à mão também funciona.
