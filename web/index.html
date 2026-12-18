@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOLADA</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ccc; font-family: monospace; }
+  canvas { display: block; width: 100% !important; height: 100% !important; outline: none; }
+  #aviso { position: fixed; top: 45%; width: 100%; text-align: center; }
+</style>
+</head>
+<body>
+<div id="aviso">Carregando… (precisa de teclado, mouse e WebGL2)</div>
+<script type="module">
+  import init from "./bolada.js";
+  const aviso = document.getElementById("aviso");
+  try {
+    await init();
+    aviso.remove();
+  } catch (e) {
+    // o winit usa uma exceção para sair de main(); essa não é erro
+    if (String(e).includes("Using exceptions for control flow")) aviso.remove();
+    else { aviso.textContent = "Não foi possível iniciar: " + e; throw e; }
+  }
+</script>
+</body>
+</html>
